@@ -1,0 +1,6 @@
+debtor_name,debtor_email,amount,invoice_no,due_date
+Northwind Fabrication,ap@northwind-fab.example,4820.00,INV-2041,2026-04-28
+Cedar Ridge Contracting,billing@cedarridge.example,1275.50,INV-2058,2026-05-12
+Halbrook Dental Group,office@halbrookdental.example,930.00,INV-2063,2026-05-19
+Verano Logistics,accounts@veranologistics.example,7640.25,INV-2071,2026-04-15
+Ostrander Print Co,pay@ostranderprint.example,412.00,INV-2088,2026-05-30

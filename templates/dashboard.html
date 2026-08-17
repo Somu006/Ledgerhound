@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ m.name }} — Ledgerhound</title>
+<style>
+  :root{
+    --bg:#f7f7f5; --card:#fff; --ink:#16150f; --muted:#6b6a63;
+    --line:#e4e3dd; --ok:#1a7f4b; --veto:#a8611b; --halt:#a32b2b; --accent:#1c4ed8;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#141412; --card:#1d1d1a; --ink:#f0efe9; --muted:#9b9a92;
+           --line:#2e2e2a; --ok:#4ec585; --veto:#e0a25c; --halt:#e87b7b; --accent:#8fb0ff; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:15px/1.5 ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
+  .wrap{max-width:1080px;margin:0 auto;padding:2rem 1.25rem 5rem}
+  h1{font-size:1.4rem;margin:0 0 .2rem}
+  .sub{color:var(--muted);margin:0 0 2rem;font-size:.9rem}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:1rem;margin-bottom:2.5rem}
+  .tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1.1rem 1.2rem}
+  .tile .label{font-size:.7rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+  .tile .value{font-size:2rem;font-weight:600;margin-top:.35rem;letter-spacing:-.02em;
+               font-variant-numeric:tabular-nums}
+  .tile .foot{font-size:.78rem;color:var(--muted);margin-top:.25rem}
+  h2{font-size:.78rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
+     margin:2.5rem 0 .75rem}
+  .scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px}
+  table{width:100%;border-collapse:collapse;font-size:.87rem}
+  th{text-align:left;font-weight:600;color:var(--muted);font-size:.72rem;
+     text-transform:uppercase;letter-spacing:.06em;padding:.7rem .9rem;border-bottom:1px solid var(--line)}
+  td{padding:.7rem .9rem;border-bottom:1px solid var(--line);vertical-align:top}
+  tr:last-child td{border-bottom:none}
+  .num{text-align:right;font-variant-numeric:tabular-nums}
+  .pill{display:inline-block;padding:.12rem .5rem;border-radius:99px;font-size:.72rem;
+        font-weight:600;border:1px solid currentColor}
+  .allow{color:var(--ok)} .veto{color:var(--veto)} .halt{color:var(--halt)}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem}
+  .reason{color:var(--muted);max-width:44ch}
+  .ovr{color:var(--halt);font-weight:600;font-size:.72rem}
+  button{font:inherit;font-size:.75rem;padding:.2rem .6rem;border:1px solid var(--line);
+         background:transparent;color:var(--accent);border-radius:6px;cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  .up{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem 1.2rem;
+      margin-bottom:1rem;font-size:.85rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>{{ m.name }}</h1>
+  <p class="sub">Autonomous receivables · take rate {{ (m.take_rate * 100) | round(1) }}%
+     · policy {{ m.policy.max_contacts }} contacts max, {{ m.policy.min_hours_between }}h apart,
+     {{ m.policy.send_window[0] }}:00–{{ m.policy.send_window[1] }}:00 {{ m.timezone }}</p>
+
+  <div class="tiles">
+    <div class="tile">
+      <div class="label">Recovered</div>
+      <div class="value">${{ '{:,.0f}'.format(recovered) }}</div>
+      <div class="foot">${{ '{:,.0f}'.format(fee_earned) }} earned</div>
+    </div>
+    <div class="tile">
+      <div class="label">Invoices working</div>
+      <div class="value">{{ working }}</div>
+      <div class="foot">{{ invoices | length }} total loaded</div>
+    </div>
+    <div class="tile">
+      <div class="label">Autonomy</div>
+      <div class="value">{{ stats.autonomy_pct }}%</div>
+      <div class="foot">{{ stats.total }} decisions · {{ stats.overrides }} overridden
+        · {{ stats.vetoes }} guard vetoes</div>
+    </div>
+    <div class="tile">
+      <div class="label">Avg days to cash</div>
+      <div class="value">{{ avg_days }}</div>
+      <div class="foot">first contact → payment</div>
+    </div>
+  </div>
+
+  <form class="up" method="post" action="/demo/tick" style="display:flex;gap:1rem;align-items:center"
+        onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Gemini is working every invoice…';b.style.opacity=.7">
+    <input type="hidden" name="merchant" value="{{ m.slug }}">
+    <strong>Run the agent now</strong>
+    <span class="reason">(Cloud Scheduler does this every 5 min in production · takes ~15s)</span>
+    <button type="submit" style="margin-left:auto;padding:.4rem 1rem;color:#fff;background:var(--accent);border-color:var(--accent)">▶ Tick</button>
+  </form>
+
+  <form class="up" method="post" action="/ingest" enctype="multipart/form-data">
+    <input type="hidden" name="merchant" value="{{ m.slug }}">
+    <strong>Load aged receivables</strong> — CSV columns:
+    <span class="mono">debtor_name, debtor_email, amount, invoice_no, due_date</span><br><br>
+    <input type="file" name="file" accept=".csv" required>
+    <button type="submit">Ingest</button>
+  </form>
+
+  <h2>Decision ledger — every autonomous action, logged</h2>
+  <div class="scroll">
+    <table>
+      <thead><tr>
+        <th>When</th><th>Kind</th><th>Action</th><th>Verdict</th>
+        <th>Reasoning</th><th>Conf.</th><th></th>
+      </tr></thead>
+      <tbody>
+      {% for d in decisions %}
+        {% set v = d.guard_verdict | string %}
+        <tr>
+          <td class="mono">{{ d.ts.strftime('%m-%d %H:%M') }}</td>
+          <td>{{ d.kind }}</td>
+          <td class="mono">{{ d.output.get('action') or d.output.get('intent')
+                              or ('approved' if d.output.get('approved') else 'rejected') }}</td>
+          <td><span class="pill {{ 'allow' if v == 'allow' else ('halt' if v.startswith('halt') else 'veto') }}">{{ v }}</span></td>
+          <td class="reason">{{ (d.reasoning or '')[:160] }}
+            {% if d.human_override %}<br><span class="ovr">HUMAN OVERRIDE — {{ d.override_note }}</span>{% endif %}
+          </td>
+          <td class="num">{{ '%.2f' | format(d.confidence or 0) }}</td>
+          <td>
+            {% if not d.human_override %}
+            <form method="post" action="/decisions/{{ d.id }}/override">
+              <input type="hidden" name="merchant" value="{{ m.slug }}">
+              <button type="submit">Override</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="7" class="reason">No decisions yet. Run a tick.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Invoices</h2>
+  <div class="scroll">
+    <table>
+      <thead><tr>
+        <th>Invoice</th><th>Debtor</th><th class="num">Amount</th>
+        <th>Status</th><th class="num">Contacts</th><th class="num">Recovered</th>
+      </tr></thead>
+      <tbody>
+      {% for i in invoices %}
+        <tr>
+          <td class="mono">{{ i.invoice_no }}</td>
+          <td>{{ i.debtor_name }}<br><span class="reason mono">{{ i.debtor_email }}</span></td>
+          <td class="num">${{ '{:,.2f}'.format(i.amount_cents / 100) }}</td>
+          <td><span class="pill {{ 'allow' if i.status == 'paid' else ('halt' if i.status in ['disputed','stopped'] else 'veto') }}">{{ i.status }}</span></td>
+          <td class="num">{{ i.contact_count }}</td>
+          <td class="num">{{ '${:,.2f}'.format(i.recovered_cents / 100) if i.recovered_cents else '—' }}</td>
+        </tr>
+        {% if i.status in ['open','contacted','promised','plan'] %}
+        <tr><td colspan="6" style="padding-top:0">
+          <form method="post" action="/demo/reply/{{ i.id }}" style="display:flex;gap:.5rem">
+            <input type="hidden" name="merchant" value="{{ m.slug }}">
+            <input name="body" placeholder="Simulate a reply from {{ i.debtor_name }}…"
+                   style="flex:1;font:inherit;font-size:.8rem;padding:.3rem .6rem;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--ink)">
+            <button type="submit">Reply</button>
+          </form>
+        </td></tr>
+        {% endif %}
+      {% else %}
+        <tr><td colspan="6" class="reason">No invoices loaded.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+</div>
+</body>
+</html>
