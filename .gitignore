@@ -4,3 +4,10 @@ __pycache__/
 .claude/
 _overwritten-draft-backup.md
 *.mp4
+_full.png
+recording/
+thumb.html
+thumb_yt.html
+shot_*.png
+evidence_dashboard.png
+*.webm
